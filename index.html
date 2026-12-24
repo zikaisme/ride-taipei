@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>騎點 Taipei｜YouBike 即時站況</title>
+  <link rel="icon" href="bike.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/chart.umd.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><img src="bike.svg" alt="">騎點 <span>Taipei</span></div>
+  <nav><button id="all" aria-pressed="true">站點總覽</button>
+    <button id="fav" aria-pressed="false">我的收藏 <small id="count">0</small></button>
+  </nav>
+  <div class="sync">
+    <span id="status" role="status">正在讀取…</span>
+    <button id="refresh" class="outline"><i data-icon="sync"></i>更新</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div id="notice" role="alert" hidden></div>
+  <section class="hero">
+    <div class="eyebrow">TAIPEI CITY　 /　 YOUBIKE 2.0</div>
+    <h1>臺北市公共自行車即時站況</h1>
+    <p>每分鐘自動更新，點選站名可查附近替代站。</p>
+  </section>
+  <section class="metrics" aria-label="全市統計">
+    <div><i data-icon="pin"></i><span>全市站點<b id="total">—</b></span></div>
+    <div><i data-icon="bike"></i><span>可借車輛<b id="rent">—</b></span></div>
+    <div><i data-icon="park"></i><span>可還空位<b id="back">—</b></span></div>
+    <div><i data-icon="alert"></i><span>無車可借站點<b id="empty">—</b></span></div>
+  </section>
+  <div class="grid">
+    <section class="panel">
+      <div class="title"><h2 id="listTitle">站點列表</h2><span id="found"></span></div>
+      <div class="filters">
+        <label><i data-icon="search"></i>
+          <input id="query" type="search" aria-label="搜尋站名或地址" placeholder="搜尋站名或地址">
+        </label>
+        <select id="area" aria-label="區域"><option value="">全部區域</option></select>
+        <select id="mode" aria-label="站點狀態">
+          <option value="all">全部狀態</option><option value="rent">可借車</option>
+          <option value="back">可還車</option><option value="empty">無車可借</option>
+          <option value="full">無位可還</option><option value="off">暫停營運</option>
+        </select>
+      </div>
+      <table>
+        <thead><tr><th>比較</th><th>站點名稱</th>
+          <th><button id="byRent">可借 ↕</button></th>
+          <th><button id="byBack">可還 ↕</button></th><th>收藏</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="pager">
+        <button id="reset">重設篩選</button>
+        <button id="prev" class="outline" aria-label="上一頁">‹</button>
+        <span id="page"></span>
+        <button id="next" class="outline" aria-label="下一頁">›</button>
+      </div>
+    </section>
+    <aside class="panel" id="comparison">
+      <div class="title"><h2>站點比較 <small id="chosen">0 / 6</small></h2>
+        <button id="clear">全部清除</button></div>
+      <div class="legend"><span>可借車輛</span><span>可還空位</span></div>
+      <div id="plot"><canvas id="chart" role="img" aria-label="所選站點的可借車輛與可還空位"></canvas></div>
+      <p id="hint">勾選站點即可比較，最多 6 站。</p>
+      <div id="selection"></div>
+      <div class="actions">
+        <button id="csv"><i data-icon="save"></i>匯出 CSV</button>
+        <button id="json" class="outline">匯出 JSON</button>
+      </div>
+    </aside>
+  </div>
+</main>
+<footer class="wrap">資料來源：
+  <a href="https://data.gov.tw/dataset/137993" target="_blank" rel="noopener">臺北市政府交通局 · YouBike 2.0</a>
+  <span id="stamp"></span>
+</footer>
+<dialog id="detail">
+  <form method="dialog"><button aria-label="關閉">×</button></form>
+  <div id="info"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
