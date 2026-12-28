@@ -1,292 +1,323 @@
 'use strict';
-const api = 'https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json';
 const $ = id => document.getElementById(id);
-const fmt = n => n.toLocaleString('en-US');
-const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')
-  .replaceAll('>','&gt;').replaceAll('"','&quot;');
-const paths = {
-  sync:'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
-  pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  bike:'M9 16a4 4 0 1 1-8 0 4 4 0 1 1 8 0m14 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0M5 16l4-8h7l-5 8H5m6 0L8 5H6m13 11L15 4h3',
-  park:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 17V7h3a3 3 0 0 1 0 6h-3',
-  alert:'M12 9v4m0 4v.1M10 4 2 18q-1 3 2 3h16q3 0 2-3L14 4q-2-3-4 0Z',
-  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
-  save:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
-  star:'M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z'
+const paths={
+  info:'M12 11v6m0-10v.5M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  refresh:'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
+  date:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
+  calc:'M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2M8 7h8m-8 5h.1m4 0h.1m4 0h.1M8 17h.1m4 0h.1m4 0h.1',
+  tip:'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9m1 4h4',
+  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'
 };
-function icon(name) {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none"
-    stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-    <path d="${paths[name]}"/></svg>`;
+document.querySelectorAll('[data-i]').forEach(i=>{
+  i.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+   stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+   <path d="${paths[i.dataset.i]}"/></svg>`;
+});
+const fmt=(x,d=0)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sign=x=>x>0?'+'+fmt(x):fmt(x);
+const periodText=p=>p.replace('Q',' 年第 ')+' 季';
+const stamp=time=>new Date(time).toLocaleString('sv-SE',{timeZone:'Asia/Taipei'}).slice(0,16);
+const regions='松山 信義 大安 中山 中正 大同 萬華 文山 南港 內湖 士林 北投'.split(' ').map(s=>s+'區');
+const chosen=new Set();
+const local=['127.0.0.1','localhost'].includes(location.hostname);
+let data,period,chart,trend=false,sort='unit',order=1,timer;
+function notify(message) {
+  $('toast').hidden=false;
+  $('toast').textContent=message;
+  clearTimeout(timer);
+  timer=setTimeout(()=>$('toast').hidden=true,3000);
 }
-document.querySelectorAll('i[data-icon]').forEach(i => i.innerHTML = icon(i.dataset.icon));
-$('refresh').setAttribute('aria-label','立即更新');
-
-function load(key, fallback) {
-  try { return JSON.parse(localStorage.getItem('ride:'+key)) ?? fallback; }
-  catch { return fallback; }
+function validate(d) {
+  if (!Number.isFinite(Date.parse(d.fetched)) || !d.records?.length) throw Error('無資料');
+  for (const r of d.records) {
+    if (!/^20\d\dQ[1-4]$/.test(r.period) || !['全市',...regions].includes(r.area) ||
+        ![r.unit,r.total,r.index,r.in,r.out,r.net].every(Number.isFinite) ||
+        r.net!==r.in-r.out || r.unit<=0) throw Error('資料欄位異常');
+  }
+  for (const p of new Set(d.records.map(r=>r.period))) {
+    const rows=d.records.filter(r=>r.period===p);
+    if (rows.length!==13 || new Set(rows.map(r=>r.area)).size!==13) throw Error('區域不完整');
+  }
+  return d;
 }
-function save(key, data) {
-  try { localStorage.setItem('ride:'+key, JSON.stringify(data)); }
-  catch { toast('瀏覽器儲存空間不足或已停用，無法保存'); }
-}
-let stations = [], stamp = '', page = 1, favoritesOnly = false;
-let chart, toastTimer, sortKey = '', direction = -1, openId;
-const favorites = new Set(load('stars', []));
-const selected = new Set(load('selected', ['500101001','500101022','500101101','500101133']));
-const pageSize = 8;
-function toast(message) {
-  $('toast').textContent = message;
-  $('toast').hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').hidden = true, 3000);
-}
-
-// 整理政府資料。暫停營運的站點不計入可使用的車輛或空位。
-function normalize(rows) {
-  const result = rows.filter(x => /^\d+$/.test(x.sno) && x.sna && x.sarea &&
-    [x.available_rent_bikes,x.available_return_bikes,x.latitude,x.longitude]
-      .every(v => v != null && v !== '' && Number.isFinite(+v)))
-    .map(x => ({
-      id:String(x.sno), name:x.sna.replace(/^YouBike2\.0_/,''),
-      area:x.sarea, address:x.ar, active:String(x.act)==='1',
-      rent:+x.available_rent_bikes, back:+x.available_return_bikes,
-      lat:+x.latitude, lon:+x.longitude, time:x.infoTime || x.mday, source:x.updateTime
-    }));
-  if (!result.length) throw Error('資料格式異常');
-  return result;
+async function read(url) {
+  const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(22000)});
+  if (!r.ok) throw Error('讀取失敗');
+  return validate(await r.json());
 }
 
-async function refresh() {
-  if ($('refresh').disabled) return;
-  $('refresh').disabled = true;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  let offline = false;
+// 本機版即時向市府查詢。GitHub Pages 沒有常駐後端，讀取最近發布的彙整檔。
+async function load() {
+  $('refresh').disabled=true;
+  $('status').textContent='讀取中…';
+  let kind=local?'live':'file';
+  const last=data?.records.map(r=>r.period).sort().at(-1);
   try {
-    const response = await fetch(api, {cache:'no-store', signal:controller.signal});
-    if (!response.ok) throw Error(response.status);
-    stations = normalize(await response.json());
-    save('cache', stations);
+    if (location.protocol==='file:') throw Error('請啟動伺服器');
+    data=await read(local?'api/taipei':'data/taipei.json');
+    try { localStorage.setItem('home-tpe',JSON.stringify(data)); } catch {}
   } catch {
-    offline = true;
-    if (!stations.length) stations = load('cache', []);
-  } finally {
-    clearTimeout(timer);
-    $('refresh').disabled = false;
-  }
-  stamp = stations[0]?.source || '';
-  const age = Date.now() - Date.parse(stamp.replace(' ','T') + '+08:00');
-  const stale = !Number.isFinite(age) || age > 300000;
-  $('notice').hidden = !(offline || stale);
-  $('status').classList.toggle('warn',offline || stale);
-  $('status').textContent = !stations.length ? '無資料' :
-    (offline ? '上次資料 ' : stale ? '延遲 ' : '更新於 ') + stamp.slice(11);
-  $('notice').textContent = !stations.length ? '無法取得站點，請確認網路再按更新。' :
-    (offline ? '連線失敗，顯示上次成功讀取的資料：' : '來源時間異常或超過五分鐘：') + stamp;
-  $('stamp').textContent = stamp && '資料時間：' + stamp + '（臺灣）';
-  const active = stations.filter(s => s.active);
-  if (stations.length) {
-    $('total').textContent = fmt(stations.length);
-    for (const key of ['rent','back']) {
-      $(key).textContent = fmt(active.reduce((sum,s) => sum+s[key],0));
+    kind='old';
+    try { data ||= validate(JSON.parse(localStorage.getItem('home-tpe'))); } catch {}
+    if (!data && local) {
+      try { data=await read('data/taipei.json'); } catch {}
     }
-    $('empty').textContent = fmt(active.filter(s => !s.rent).length);
-    const area = $('area').value;
-    const areas = new Set(stations.map(s => s.area));
-    $('area').replaceChildren(new Option('全部區域',''), ...Array.from(areas,a => new Option(a,a)));
-    if (areas.has(area)) $('area').value = area;
-    for (const id of selected) if (!find(id)) selected.delete(id);
   }
+  $('refresh').disabled=false;
+  $('notice').hidden=kind!=='old';
+  $('notice').textContent=data?'更新失敗，目前顯示先前取得的資料，請確認擷取時間。':
+    '目前無法讀取資料。請檢查網路後重新更新，或以啟動檔開啟本機版。';
+  $('status').dataset.mode=kind;
+  if (!data) {
+    $('status').textContent='無可用資料';
+    return;
+  }
+  const label={file:'公開版資料',live:'市府即時查詢',old:'備份資料'}[kind];
+  $('status').textContent=label+'　擷取於 '+stamp(data.fetched)+'（臺灣）';
+  $('dates').textContent='市府匯入日期：房價 '+data.prices+'，遷徙 '+data.moves+'。';
+  $('mode').textContent=local?'本機版每次更新會重新連線至臺北市 API。':
+    '公開版更新會重新讀取專案最近發布的資料。要直接向市府查詢，請執行專案的本機版。';
+  const periods=[...new Set(data.records.map(r=>r.period))].sort().reverse();
+  if (!periods.includes(period) || period===last) period=periods[0];
+  $('period').replaceChildren(...periods.map(p=>new Option(periodText(p),p)));
+  $('period').value=period;
+  $('period').disabled=false;
+  $('dashboard').hidden=false;
   render();
-  compare();
-  if ($('detail').open) showStation(openId);
 }
-const find = id => stations.find(s => s.id===id);
-const modes = {
-  all:() => true, rent:s => s.active && s.rent>0, back:s => s.active && s.back>0,
-  empty:s => s.active && !s.rent, full:s => s.active && !s.back, off:s => !s.active
-};
-function render() {
-  const query = $('query').value.trim().toLowerCase().replaceAll('台','臺');
-  const area = $('area').value;
-  const list = stations.filter(s => (!favoritesOnly || favorites.has(s.id)) &&
-    (!area || s.area===area) && modes[$('mode').value](s) &&
-    (s.name+s.address).toLowerCase().replaceAll('台','臺').includes(query));
-  if (sortKey) list.sort((a,b) => Number(b.active)-Number(a.active) ||
-    direction*(a[sortKey]-b[sortKey]));
-  $('byRent').textContent = '可借 ' + (sortKey==='rent' ? direction<0?'↓':'↑' : '↕');
-  $('byBack').textContent = '可還 ' + (sortKey==='back' ? direction<0?'↓':'↑' : '↕');
-  $('all').setAttribute('aria-pressed',!favoritesOnly);
-  $('fav').setAttribute('aria-pressed',favoritesOnly);
-  $('count').textContent = favorites.size;
-  $('listTitle').textContent = favoritesOnly ? '我的收藏' : '站點列表';
-  $('found').textContent = '共 ' + fmt(list.length) + ' 站';
-  const pages = Math.ceil(list.length/pageSize) || 1;
-  page = Math.min(pages, page);
-  $('page').textContent = page+' / '+pages;
-  $('prev').disabled = page===1;
-  $('next').disabled = page===pages;
-  $('rows').innerHTML = list.slice((page-1)*pageSize,page*pageSize).map(row).join('') ||
-    '<tr><td colspan="5">'+(!stations.length?'暫無資料':favoritesOnly && !favorites.size ?
-      '尚無收藏，請在總覽點選星號。':'查無符合的站點，請重設篩選。')+'</td></tr>';
+const series=area=>data.records.filter(r=>r.area===area && r.period<=period)
+  .sort((a,b)=>a.period.localeCompare(b.period));
+const districts=()=>data.records.filter(r=>r.area!=='全市' && r.period===period);
+function budget() {
+  const money=$('budget').valueAsNumber, size=$('size').valueAsNumber;
+  if (!money || !size || !$('budget').validity.valid || !$('size').validity.valid) return null;
+  return {money,size,limit:money/size};
 }
+const estimate=r=>budget()?Math.round(r.unit*budget().size*100)/100:null;
+const fits=r=>budget() && estimate(r)<=budget().money;
 
-function row(s) {
-  const checked = selected.has(s.id);
-  const name = esc(s.name);
-  const cells = [s.rent,s.back].map(n =>
-    `<td class="${!n && s.active?'zero':''}">${s.active?n:'—'}</td>`).join('');
-  return `<tr class="${checked?'selected':''}">
-    <td><input type="checkbox" value="${s.id}" aria-label="比較 ${name}"
-      ${checked?'checked':''}></td>
-    <td><button class="station" data-show="${s.id}">${name}</button>
-      <p>${esc(s.area)} · ${s.active?esc(s.address):'暫停營運'}</p></td>
-    ${cells}
-    <td><button class="star" aria-pressed="${favorites.has(s.id)}"
-      aria-label="收藏 ${name}" data-star="${s.id}">${icon('star')}</button></td>
-  </tr>`;
-}
-const choices = () => Array.from(selected,find).filter(Boolean);
-function counts(s) {
-  return s.active ? `<b>借 ${s.rent}</b><b>還 ${s.back}</b>` : '<span>暫停</span>';
-}
 
-// 圖表、比較清單與匯出檔均依同一組站號排列，不受目前頁碼影響。
-function compare() {
-  const list = choices();
-  $('chosen').textContent = list.length+' / 6';
-  $('csv').disabled = $('json').disabled = $('clear').disabled = !list.length;
-  $('selection').innerHTML = list.map(s => `
-    <div class="pick">
-      <button data-show="${s.id}">${esc(s.name)}</button>${counts(s)}
-      <button data-remove="${s.id}" aria-label="移除 ${esc(s.name)}">×</button>
-    </div>`).join('');
-  chart?.destroy();
-  $('hint').hidden = !!list.length;
-  $('plot').hidden = !list.length;
-  if (!list.length) return;
-  $('plot').style.height = 42 + list.length*54 + 'px';
-  function series(key,label,color) {
-    return {label,backgroundColor:color,borderRadius:5,barThickness:12,
-      data:list.map(s => s.active ? s[key] : null)};
+function spark(values,color) {
+  if (values.length<2) return '';
+  const min=Math.min(...values),max=Math.max(...values);
+  const points=values.map((x,i)=>[i*76/(values.length-1)+2,29-25*(x-min)/(max-min||1)]);
+  const [x,y]=points.at(-1);
+  return `<svg viewBox="0 0 82 35" aria-hidden="true">
+    <polygon points="2,35 ${points.join(' ')} 78,35" fill="${color}" opacity=".07"/>
+    <polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="2"/>
+    <circle cx="${x}" cy="${y}" r="3" fill="${color}"/></svg>`;
+}
+function summary() {
+  const city=series('全市').slice(-8);
+  const specs=[['unit','全市標準住宅單價','萬元／坪','#285bd0'],
+    ['in','全市遷入','人','#008672'],['out','全市遷出','人','#d27639'],
+    ['net','全市淨遷徙','人','#8661d1']];
+  $('summary').innerHTML=specs.map(([key,title,unit,color])=>{
+    const n=city.at(-1)[key];
+    const value=key==='net'?sign(n):fmt(n,key==='unit'?2:0);
+    return `<div class="metric"><p>${title}</p><b>${value}</b><small>${unit}</small>
+      ${spark(city.map(r=>r[key]),color)}</div>`;
+  }).join('');
+}
+function calculate() {
+  const b=budget();
+  const matches=districts().filter(fits).sort((a,b)=>a.unit-b.unit);
+  $('choose').disabled=!matches.length;
+  $('result').innerHTML=b?`
+    <div>每坪預算上限　<b>${fmt(b.limit,2)}</b> 萬元</div>
+    <div>符合預算　<strong>${matches.length} / 12 區</strong></div>
+    <div class="matches">${matches.map(r=>'<span>'+r.area+'</span>').join('') ||
+      '這個季度沒有符合的行政區。'}</div>`:
+    '請輸入 1 至 999999 萬元的整數預算，坪數為 1 至 999，最多一位小數。';
+}
+function table() {
+  const rows=districts();
+  const key=r=>sort==='estimate'?estimate(r):r[sort];
+  rows.sort((a,b)=>order*(key(a)-key(b)));
+  for (const button of document.querySelectorAll('[data-sort]')) {
+    const dir=order===1?'ascending':'descending';
+    button.parentElement.setAttribute('aria-sort',sort===button.dataset.sort?dir:'none');
   }
-  chart = new Chart($('chart'), {
-    type:'bar',
-    data:{
-      labels:list.map(s => s.name.length>8?s.name.slice(0,8)+'…':s.name),
-      datasets:[series('rent','可借','#0aa88b'),series('back','可還','#5578e6')]
-    },
+  $('rows').innerHTML=rows.map(r=>{
+    const checked=chosen.has(r.area);
+    const unit=fmt(r.unit,2),cost=estimate(r);
+    return `<tr class="${checked?'checked':''}">
+      <td><input type="checkbox" aria-label="選取${r.area}" value="${r.area}"
+        ${checked?'checked':''}></td>
+      <td><button data-area="${r.area}">${r.area}</button></td>
+      <td>${unit}</td><td>${fmt(r.total)}</td>
+      <td class="${fits(r)?'positive':''}">${cost===null?'—':fmt(cost,2)}</td>
+      <td>${fmt(r.in)}</td><td>${fmt(r.out)}</td>
+      <td class="${r.net>0?'positive':r.net<0?'negative':''}">${sign(r.net)}</td>
+    </tr>`;
+  }).join('');
+  $('all').checked=chosen.size===12;
+  $('all').indeterminate=chosen.size>0 && chosen.size<12;
+  $('count').textContent='已選 '+chosen.size+' 區';
+  $('clear').disabled=$('csv').disabled=$('json').disabled=!chosen.size;
+}
+function choose(rows) {
+  chosen.clear();
+  rows.forEach(r=>chosen.add(r.area));
+  table();
+}
+
+
+// 在散點旁挑選沒有遮住其他地點的標籤位置；小螢幕可點資料點看數值。
+function drawNames(c) {
+  const ctx=c.ctx,{left,top,bottom,right}=c.chartArea;
+  const points=c.getDatasetMeta(0).data;
+  const occupied=points.map(p=>[p.x-7,p.y-7,p.x+7,p.y+7]);
+  ctx.save();
+  ctx.textBaseline='middle';
+  ctx.textAlign='center';
+  ctx.font='600 12px "Microsoft JhengHei", sans-serif';
+  for (const [i,pt] of points.entries()) {
+    const name=c.data.datasets[0].data[i].area;
+    const offsets=[[31,0],[-31,0],[0,-17],[0,17],[25,16],[-25,-16],[25,-16],[-25,16]];
+    for (const [dx,dy] of offsets) {
+      const x=pt.x+dx,y=pt.y+dy;
+      if (x-19<left || x+19>right || y-8<top || y+8>bottom) continue;
+      if (occupied.some(([l,t,r,b])=>x+20>l && x-20<r && y+9>t && y-9<b)) continue;
+      occupied.push([x-20,y-9,x+20,y+9]);
+      ctx.fillStyle='#34496a';
+      ctx.fillText(name,x,y);
+      break;
+    }
+  }
+  ctx.restore();
+}
+function scatter() {
+  const rows=districts(),highest=rows.slice().sort((a,b)=>b.net-a.net)[0];
+  $('chartTitle').textContent='房價與淨遷徙分布';
+  $('axis').textContent='縱軸：淨遷徙（人）　橫軸：單價（萬元／坪）';
+  $('legend').innerHTML=budget()?'<span>預算內</span><span>超過預算</span>':'';
+  $('insight').textContent='本季淨遷徙最高為'+highest.area+'（'+sign(highest.net)+
+    ' 人），每坪 '+fmt(highest.unit,2)+' 萬元。';
+  return {
+    type:'scatter',
+    data:{datasets:[{
+      data:rows.map(r=>({...r,x:r.unit,y:r.net})),
+      backgroundColor:rows.map(r=>fits(r)?'#008976':'#527aea'),
+      pointRadius:6,pointHoverRadius:8,pointHitRadius:8
+    }]},
+    plugins:[{id:'districtNames',afterDatasetsDraw:drawNames}],
     options:{
-      indexAxis:'y',responsive:true,maintainAspectRatio:false,animation:false,
-      plugins:{legend:{display:false}, tooltip:{
-        callbacks:{title:items => list[items[0].dataIndex].name}
-      }},
+      plugins:{legend:{display:false},tooltip:{callbacks:{
+        label:({raw:r})=>r.area+'　'+fmt(r.unit,2)+' 萬／坪，淨遷徙 '+sign(r.net)+' 人'
+      }}},
       scales:{
-        x:{beginAtZero:true,suggestedMax:5,border:{display:false},
-          ticks:{precision:0,maxTicksLimit:6},grid:{color:'#e8eeee'}},
-        y:{grid:{display:false},border:{display:false},ticks:{
-          color:'#354d58',autoSkip:false,font:{family:'Microsoft JhengHei, sans-serif'}
-        }}
+        x:{grace:'8%',grid:{color:'#edf1f6'},ticks:{maxTicksLimit:7}},
+        y:{beginAtZero:true,grace:'10%',grid:{
+          color:ctx=>ctx.tick.value===0?'#91a3bd':'#e6ebf4'
+        },ticks:{maxTicksLimit:7,callback:sign}}
       }
     }
-  });
-}
-function changeChoice(id, add) {
-  if (!add) selected.delete(id);
-  else if (selected.size<6) selected.add(id);
-  else toast('最多比較 6 站，請先移除一站。');
-  save('selected',[...selected]);
-  render();
-  compare();
+  };
 }
 
-// 球面直線距離（公尺），只用來找替代站，不代表道路里程。
-function distance(a,b) {
-  const rad = Math.PI/180;
-  const h = Math.sin((b.lat-a.lat)*rad/2)**2 +
-    Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;
-  return Math.round(12742000*Math.asin(Math.sqrt(h)));
+function timeline() {
+  const area=$('focus').value;
+  const rows=series(area),end=rows.at(-1);
+  $('chartTitle').textContent='歷季走勢';
+  $('axis').textContent='左軸：單價（萬元／坪）　右軸：淨遷徙（人）';
+  $('legend').innerHTML='<span>標準住宅單價</span><span>淨遷徙</span>';
+  $('insight').textContent=periodText(period)+'　'+area+'每坪 '+fmt(end.unit,2)+
+    ' 萬元，淨遷徙 '+sign(end.net)+' 人。';
+  return {
+    type:'bar',data:{labels:rows.map(r=>r.period),datasets:[
+      {type:'line',label:'單價（萬元／坪）',data:rows.map(r=>r.unit),
+        borderColor:'#008976',backgroundColor:'#008976',pointRadius:3,borderWidth:2.5},
+      {label:'淨遷徙（人）',yAxisID:'y2',data:rows.map(r=>r.net),
+        backgroundColor:'#92b0f9',borderRadius:4,maxBarThickness:30}
+    ]},
+    options:{
+      plugins:{legend:{display:false}},interaction:{mode:'index',intersect:false},
+      scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7}},
+        y:{type:'linear',position:'left',grace:'8%',grid:{color:'#e7edf4'},
+          ticks:{color:'#007969',maxTicksLimit:6}},
+        y2:{type:'linear',position:'right',beginAtZero:true,grid:{drawOnChartArea:false},
+          ticks:{color:'#315fb6',maxTicksLimit:6,callback:sign}}}
+    }
+  };
 }
-function showStation(id) {
-  const s = find(id);
-  if (!s) return $('detail').close();
-  openId = id;
-  const nearby = stations.filter(t => t.id!==id && t.active && t.rent>0 && t.back>0)
-    .map(t => ({...t,meters:distance(s,t)})).sort((a,b) => a.meters-b.meters).slice(0,3);
-  $('info').innerHTML = `
-    <h2>${esc(s.name)}</h2><p>${esc(s.area)} · ${esc(s.address)}</p>
-    <div class="near">${counts(s)}</div>
-    <p>站點回報：${esc(s.time)}</p>
-    <a target="_blank" rel="noopener"
-      href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}">在地圖開啟 ↗</a>
-    <h3>附近可借也可還的站點</h3>
-    ${nearby.map(t => `<div class="near"><button data-show="${t.id}">
-      ${esc(t.name)} · ${t.meters} m</button>${counts(t)}</div>`).join('') || '暫無替代站'}
-    <p>距離為直線估算，實際路程依道路而定。</p>`;
-  if (!$('detail').open) $('detail').showModal();
+function graph() {
+  $('overview').setAttribute('aria-pressed',!trend);
+  $('history').setAttribute('aria-pressed',trend);
+  $('focus').hidden=!trend;
+  chart?.destroy();
+  const config=trend?timeline():scatter();
+  $('chart').setAttribute('aria-label',$('chartTitle').textContent+'，'+$('axis').textContent);
+  Object.assign(config.options,{responsive:true,maintainAspectRatio:false,animation:false});
+  chart=new Chart($('chart'),config);
 }
-
-// CSV 使用 UTF-8 BOM，對引號、逗號與試算表公式前綴做處理。
-function csvCell(value) {
-  let text = String(value ?? '');
-  if (/^\s*[=+@-]/.test(text)) text = "'" + text;
-  return '"' + text.replaceAll('"','""') + '"';
+function render() {
+  summary();
+  calculate();
+  graph();
+  table();
 }
+// 匯出來源只使用當季與勾選區域。檔內保留比較條件，可驗算試算值。
 function download(type) {
-  const rows = choices().map(s => ({
-    站號:s.id,站名:s.name,區域:s.area,地址:s.address,營運:s.active?'正常':'暫停',
-    可借:s.active?s.rent:null,可還:s.active?s.back:null,緯度:s.lat,經度:s.lon,
-    站點回報:s.time,資料時間:s.source
-  }));
+  const b=budget();
+  const rows=Array.from($('rows').querySelectorAll(':checked')).map(box=>{
+    const r=districts().find(x=>x.area===box.value);
+    return {季度:r.period,行政區:r.area,標準住宅單價_萬元每坪:r.unit,
+      標準住宅總價_萬元:r.total,季指數:r.index,遷入人數:r.in,遷出人數:r.out,
+      淨遷徙人數:r.net,預算_萬元:b?.money??null,坪數:b?.size??null,
+      試算總價_萬元:estimate(r),擷取時間_UTC:data.fetched};
+  });
   if (!rows.length) return;
-  const csv = type==='csv';
-  const content = csv ? '\uFEFF'+[Object.keys(rows[0]),...rows.map(Object.values)]
-    .map(row => row.map(csvCell).join(',')).join('\r\n') : JSON.stringify(rows,null,2);
-  const blob = new Blob([content], {type:csv?'text/csv;charset=utf-8':'application/json'});
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = 'YouBike_'+stamp.replace(/\D/g,'')+'.'+type;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-  toast('已送出 '+rows.length+' 站的下載要求');
+  const quote=x=>'"'+String(x??'').replaceAll('"','""')+'"';
+  const csv=type==='csv';
+  const content=csv?'\uFEFF'+[Object.keys(rows[0]),...rows.map(Object.values)]
+    .map(line=>line.map(quote).join(',')).join('\r\n'):JSON.stringify(rows,null,2);
+  const blob=new Blob([content],{type:csv?'text/csv;charset=utf-8':'application/json'});
+  const a=document.createElement('a');
+  a.download='安居臺北_'+period+'_'+rows.length+'區.'+type;
+  a.href=URL.createObjectURL(blob);
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  notify('已送出 '+rows.length+' 區的下載要求');
 }
-document.addEventListener('click', e => {
-  const button = e.target.closest('button');
-  if (!button) return;
-  const {show,star,remove} = button.dataset;
-  if (show) showStation(show);
-  if (remove) changeChoice(remove,false);
-  if (star) {
-    if (favorites.has(star)) favorites.delete(star);
-    else favorites.add(star);
-    save('stars',[...favorites]);
-    render();
-  }
-});
-$('rows').onchange = e => changeChoice(e.target.value,e.target.checked);
-function firstPage() { page = 1; render(); }
-function reset() {
-  $('query').value = $('area').value = sortKey = '';
-  $('mode').value = 'all';
-  firstPage();
+
+$('focus').replaceChildren(...['全市',...regions].map(a=>new Option(a,a)));
+$('focus').onchange=graph;
+$('period').onchange=e=>{period=e.target.value;render()};
+$('overview').onclick=()=>{trend=false;if(data)graph()};
+$('history').onclick=()=>{trend=true;if(data)graph()};
+$('help').onclick=()=>$('about').showModal();
+$('refresh').onclick=load;
+$('refresh').setAttribute('aria-label','更新資料');
+$('budget').oninput=$('size').oninput=()=>{calculate();table();if(!trend)graph()};
+$('choose').onclick=()=>{
+  choose(districts().filter(fits));
+  $('detail').scrollIntoView({block:'start'});
+};
+$('clear').onclick=()=>choose([]);
+$('all').onchange=e=>choose(e.target.checked?districts():[]);
+$('rows').onchange=e=>{
+  const input=e.target;
+  if(input.checked) chosen.add(input.value);
+  else chosen.delete(input.value);
+  table();
+  $('rows').querySelector('input[value="'+input.value+'"]').focus({preventScroll:true});
+};
+$('rows').onclick=e=>{
+  const area=e.target.dataset.area;
+  if(!area) return;
+  trend=true;
+  $('focus').value=area;
+  graph();
+  $('overview').scrollIntoView({block:'start'});
+};
+for (const button of document.querySelectorAll('[data-sort]')) {
+  button.onclick=()=>{
+    order=button.dataset.sort===sort?-order:-1;
+    sort=button.dataset.sort;
+    table();
+  };
 }
-function sortBy(key) {
-  direction = sortKey===key ? -direction : -1;
-  sortKey = key;
-  firstPage();
-}
-$('all').onclick = () => { favoritesOnly = false; reset(); };
-$('fav').onclick = () => { favoritesOnly = true; reset(); };
-$('query').oninput = $('area').onchange = $('mode').onchange = firstPage;
-$('reset').onclick = reset;
-$('byRent').onclick = () => sortBy('rent');
-$('byBack').onclick = () => sortBy('back');
-$('prev').onclick = () => { page--; render(); };
-$('next').onclick = () => { page++; render(); };
-$('clear').onclick = () => { selected.clear(); changeChoice('',false); };
-$('csv').onclick = () => download('csv');
-$('json').onclick = () => download('json');
-$('refresh').onclick = refresh;
-refresh();
-setInterval(refresh,60000);
+$('csv').onclick=()=>download('csv');
+$('json').onclick=()=>download('json');
+load();
