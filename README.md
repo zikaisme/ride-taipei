@@ -1,5 +1,9 @@
 # 安居臺北｜臺北市購屋與人口遷徙觀測站
 
+**視窗程式設計期末專題**　[Visual Studio 2022 方案與操作教學](WindowsForms/) · [PDF 報告](WindowsForms/docs/TaipeiWin.pdf) · [Word 報告](WindowsForms/docs/TaipeiWin.docx) · [執行影片](WindowsForms/docs/TaipeiWin.mp4)
+
+## 網頁版
+
 用相同的坪數與購屋預算比較臺北市 12 個行政區，觀察各區的標準住宅單價及戶籍遷徙變化。可切換歷季圖表、排序明細，再匯出指定行政區。
 
 [線上操作](https://zikaisme.github.io/ride-taipei/)　[期末報告 PDF](docs/HomeTaipei.pdf)　[可編輯 Word](docs/HomeTaipei.docx)

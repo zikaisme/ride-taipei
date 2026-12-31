@@ -1,0 +1,30 @@
+﻿<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<PropertyGroup>
+<Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+<Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+<ProjectGuid>{5EA6BC2D-A881-480C-86B8-F844531EDA10}</ProjectGuid>
+<OutputType>WinExe</OutputType><RootNamespace>TaipeiWin</RootNamespace>
+<AssemblyName>TaipeiWin</AssemblyName><TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+<OutputPath>bin\$(Configuration)\</OutputPath>
+<DebugSymbols Condition="'$(Configuration)'=='Debug'">true</DebugSymbols>
+<Optimize Condition="'$(Configuration)'=='Release'">true</Optimize>
+</PropertyGroup>
+<ItemGroup>
+<Reference Include="System" />
+<Reference Include="System.Core" />
+<Reference Include="System.Drawing" />
+<Reference Include="System.Windows.Forms" />
+<Reference Include="System.Web.Extensions" />
+<Reference Include="System.Net.Http" />
+<Reference Include="System.Data" />
+<Reference Include="System.Xml" />
+<Reference Include="OxyPlot"><HintPath>lib\OxyPlot.dll</HintPath><Private>True</Private></Reference>
+<Reference Include="OxyPlot.WindowsForms"><HintPath>lib\OxyPlot.WindowsForms.dll</HintPath><Private>True</Private></Reference>
+<Compile Include="Program.cs" />
+<Compile Include="Form1.cs"><SubType>Form</SubType></Compile>
+<Compile Include="Form1.Designer.cs"><DependentUpon>Form1.cs</DependentUpon></Compile>
+<Compile Include="CityData.cs" />
+<Content Include="sample.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+</ItemGroup>
+<Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
