@@ -1,6 +1,6 @@
-# 安居臺北｜臺北市購屋與人口遷徙觀測站
+﻿# 安居臺北｜臺北市購屋與人口遷徙觀測站
 
-**視窗程式設計期末專題**　[Visual Studio 2022 方案與操作教學](WindowsForms/) · [PDF 報告](WindowsForms/docs/TaipeiWin.pdf) · [Word 報告](WindowsForms/docs/TaipeiWin.docx) · [執行影片](WindowsForms/docs/TaipeiWin.mp4)
+**視窗程式設計期末專題**　[Visual Studio 2022 方案與操作教學](WindowsForms/) · [PDF 報告](WindowsForms/docs/TaipeiWin.pdf) · [Word 報告](WindowsForms/docs/TaipeiWin.docx)
 
 ## 網頁版
 

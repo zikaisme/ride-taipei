@@ -24,25 +24,20 @@ namespace TaipeiWin
             grid.AllowUserToAddRows = grid.AllowUserToDeleteRows = grid.AllowUserToResizeRows = false;
             grid.RowHeadersVisible=false;
             grid.BackgroundColor=Color.White;
-            grid.BorderStyle=BorderStyle.None;
-            grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
-            grid.GridColor=Color.FromArgb(223,231,235);
             grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
             grid.ColumnHeadersHeight=38;
             grid.RowTemplate.Height=30;
-            grid.EnableHeadersVisualStyles=false;
-            grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(216,231,237);
             grid.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleCenter;
             grid.ColumnHeadersDefaultCellStyle.Alignment=grid.DefaultCellStyle.Alignment;
-            grid.DefaultCellStyle.SelectionBackColor=Color.FromArgb(213,239,233);
-            grid.DefaultCellStyle.SelectionForeColor=ForeColor;
-            grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(239,246,248);
             grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText="選", FillWeight=46 });
-            foreach (string h in new[]{"行政區","萬／坪","總價(萬)","淨遷徙(人)"})
+            foreach (string h in new[]{"行政區","萬／坪","總價(萬)","遷入","遷出","淨遷徙(人)"})
                 grid.Columns[grid.Columns.Add(h,h)].ReadOnly=true;
             foreach (DataGridViewColumn col in grid.Columns)
                 col.SortMode=DataGridViewColumnSortMode.NotSortable;
-            grid.Columns[4].FillWeight=122;
+            grid.Columns[6].FillWeight=125;
+            grid.CellClick += delegate(object sender, DataGridViewCellEventArgs e) {
+                if (e.RowIndex>=0) ShowDistrict(rows[e.RowIndex]);
+            };
             grid.CurrentCellDirtyStateChanged += delegate {
                 if (grid.IsCurrentCellDirty) grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
@@ -85,19 +80,28 @@ namespace TaipeiWin
             grid.Rows.Clear();
             foreach (District d in rows)
                 grid.Rows.Add(false,d.area,d.unit.ToString("0.00"),(d.unit*sizeBox.Value).ToString("N2"),
-                              d.Balance.ToString("+#,0;-#,0;0"));
+                              d.@in.ToString("N0"),d.@out.ToString("N0"),d.Balance.ToString("+#,0;-#,0;0"));
             grid.ClearSelection();
+            if (rows.Count>0) ShowDistrict(rows[0]);
             CountChecked();
             DrawChart();
         }
         bool Affordable(District d) { return d.unit*sizeBox.Value<=budget.Value; }
 
+        void ShowDistrict(District d)
+        {
+            decimal gap=budget.Value-d.unit*sizeBox.Value;
+            detail.Text=string.Format("  {0}　{1}　每坪 {2:N2} 萬元\r\n  {3} 坪估算 {4:N2} 萬元，{5} {6:N2} 萬元\r\n  遷入 {7:N0} 人，遷出 {8:N0} 人\r\n  淨遷徙 {9:+#,0;-#,0;0} 人",
+                d.area,d.period,d.unit,sizeBox.Value,d.unit*sizeBox.Value,
+                gap>=0?"剩餘":"超出",Math.Abs(gap),d.@in,d.@out,d.Balance);
+        }
+
         void DrawChart()
         {
             if (rows.Count==0) return;
             var model=new PlotModel { Background=OxyColors.White, DefaultFont="Microsoft JhengHei UI",
-                DefaultFontSize=14, PlotAreaBorderThickness=new OxyThickness(0),
-                TextColor=OxyColor.Parse("#21394C") };
+                DefaultFontSize=13, PlotAreaBorderThickness=new OxyThickness(0),
+                TextColor=OxyColors.Black };
             var areas=new CategoryAxis { Position=AxisPosition.Left, GapWidth=0.45 };
             model.Axes.Add(areas);
             model.Axes.Add(new LinearAxis { Position=AxisPosition.Bottom, MajorGridlineStyle=LineStyle.Dot,
@@ -106,18 +110,17 @@ namespace TaipeiWin
             foreach (var d in rows.AsEnumerable().Reverse())
             {
                 areas.Labels.Add(d.area);
-                bool positive=migration ? d.Balance>=0 : Affordable(d);
                 bars.Items.Add(new BarItem { Value=migration?d.Balance:(double)(d.unit*sizeBox.Value),
-                    Color=OxyColor.Parse(positive?"#00877A":"#637F99") });
+                    Color=OxyColors.Gray });
             }
-            model.Axes[1].MaximumPadding=0.19;
-            model.Axes[1].MinimumPadding=0.19;
+            model.Axes[1].MaximumPadding=0.24;
+            model.Axes[1].MinimumPadding=0.24;
             model.Series.Add(bars);
             plot.Model=model;
             heading.Text=migration?"各區淨遷徙（人）":"各區估算總價（萬元）";
             toggle.Text=migration?"看估算總價":"看淨遷徙人數";
-            summary.Text=migration?"綠色為淨遷入或持平，藍灰色為淨遷出。":
-                string.Format("綠色為預算內：共 {0} 區　｜　以 {1} 坪試算，不含車位",rows.Count(Affordable),sizeBox.Value);
+            summary.Text=migration?"淨遷徙 ＝ 遷入 − 遷出（人）":
+                string.Format("預算內共 {0} 區　｜　以 {1} 坪試算，不含車位",rows.Count(Affordable),sizeBox.Value);
         }
         private void toggle_Click(object sender,EventArgs e)
         {
