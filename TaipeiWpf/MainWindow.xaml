@@ -1,0 +1,90 @@
+﻿<Window x:Class="TaipeiWpf.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:xctk="http://schemas.xceed.com/wpf/xaml/toolkit"
+ Title="安居臺北－住宅價格與人口遷徙查詢" Width="1190" Height="705"
+ MinWidth="980" MinHeight="600" FontSize="15" Loaded="Load_Click"
+ WindowStartupLocation="CenterScreen">
+ <Grid Margin="14">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/>
+   <RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <Grid.ColumnDefinitions>
+   <ColumnDefinition Width="2*" MinWidth="555"/>
+   <ColumnDefinition Width="8"/>
+   <ColumnDefinition Width="*" MinWidth="310"/>
+  </Grid.ColumnDefinitions>
+  <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,12">
+   <Button Name="GetDataButton" DockPanel.Dock="Right" Content="取得資料"
+           Width="112" Margin="12,0,0,0" Click="Load_Click"/>
+   <Label Content="政府資料網址" VerticalAlignment="Center"/>
+   <ComboBox Name="Source" Width="134" SelectedIndex="0" Margin="6,0,10,0"
+             VerticalContentAlignment="Center" SelectionChanged="SourceChanged">
+    <ComboBoxItem Content="住宅價格季指數"/>
+    <ComboBoxItem Content="各區人口遷徙"/>
+   </ComboBox>
+   <TextBox Name="UrlTextBox" FontSize="12" IsReadOnly="True" Height="34" Padding="4"
+            VerticalContentAlignment="Center"/>
+  </DockPanel>
+  <DockPanel Grid.Row="1">
+   <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+    <Label Content="季度"/>
+    <ComboBox Name="Period" Width="112" SelectionChanged="PeriodChanged"/>
+    <Label Content="預算（萬）" Margin="8,0,0,0"/>
+    <xctk:IntegerUpDown Name="Budget" Minimum="1" Maximum="1000000"
+       Value="2000" Increment="100" Width="105" ValueChanged="AmountChanged"/>
+    <Label Content="坪數" Margin="8,0,0,0"/>
+    <xctk:IntegerUpDown Name="SizeBox" Minimum="1" Maximum="500"
+       Value="30" Width="74" ValueChanged="AmountChanged"/>
+   </WrapPanel>
+   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+    <Button DockPanel.Dock="Right" Content="清除" Width="70" Click="Clear_Click"/>
+    <Button DockPanel.Dock="Right" Content="勾選預算內" Width="112"
+            Margin="0,0,8,0" Click="Choose_Click"/>
+    <Label Name="Summary"/>
+   </DockPanel>
+   <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+    <Button Name="Json" DockPanel.Dock="Right" Content="匯出 JSON" Width="110"
+            IsEnabled="False" Click="Export_Click"/>
+    <Button Name="Csv" DockPanel.Dock="Right" Content="匯出 CSV" Width="110"
+            IsEnabled="False" Margin="0,0,8,0" Click="Export_Click"/>
+    <Label Name="SelectedCount" Content="尚未選取"/>
+   </DockPanel>
+   <DataGrid Name="Table" AutoGenerateColumns="False" CanUserAddRows="False"
+     HeadersVisibility="Column" SelectionMode="Single" RowHeight="31" ColumnHeaderHeight="33"
+     IsReadOnly="True" SelectionChanged="RowChanged" Background="White">
+    <DataGrid.Columns>
+     <DataGridTemplateColumn Header="選" Width="40">
+      <DataGridTemplateColumn.CellTemplate>
+       <DataTemplate>
+        <CheckBox IsChecked="{Binding Pick, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+          HorizontalAlignment="Center" VerticalAlignment="Center" Click="Pick_Click"/>
+       </DataTemplate>
+      </DataGridTemplateColumn.CellTemplate>
+     </DataGridTemplateColumn>
+     <DataGridTextColumn Header="行政區" Width="*" Binding="{Binding Area}"/>
+     <DataGridTextColumn Header="萬／坪" Width="*" Binding="{Binding Price, StringFormat=N2}"/>
+     <DataGridTextColumn Header="總價（萬）" Width="1.35*" Binding="{Binding Total, StringFormat=N2}"/>
+     <DataGridTextColumn Header="遷入" Width="*" Binding="{Binding In}"/>
+     <DataGridTextColumn Header="遷出" Width="*" Binding="{Binding Out}"/>
+     <DataGridTextColumn Header="淨遷徙" Width="*" Binding="{Binding Net}"/>
+    </DataGrid.Columns>
+   </DataGrid>
+  </DockPanel>
+  <GridSplitter Grid.Row="1" Grid.Column="1" Width="4" HorizontalAlignment="Center"/>
+  <DockPanel Grid.Row="1" Grid.Column="2" Margin="6,0,0,0">
+   <GroupBox Header="行政區明細" DockPanel.Dock="Top">
+    <TextBlock Name="Detail" Margin="8" LineHeight="23" TextWrapping="Wrap"/>
+   </GroupBox>
+   <ComboBox Name="ChartType" DockPanel.Dock="Top" Margin="0,12,0,8"
+             SelectedIndex="0" SelectionChanged="ChartChanged">
+    <ComboBoxItem Content="各區估算總價（萬元）"/>
+    <ComboBoxItem Content="各區淨遷徙（人）"/>
+   </ComboBox>
+   <Grid Name="Chart"/>
+  </DockPanel>
+  <TextBlock Name="Status" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,10,0,0"/>
+ </Grid>
+</Window>
