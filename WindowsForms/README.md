@@ -1,4 +1,6 @@
-﻿# 安居臺北｜C# Windows Forms 期末專題
+> **此為 Windows Forms 舊版。** 視窗程式設計期末專題請開啟 [WPF 正式版](../TaipeiWpf/) 或 [PDF 報告](../TaipeiWpf/docs/TaipeiWpf.pdf)。
+
+# 安居臺北｜C# Windows Forms 期末專題
 
 以 Visual Studio 2022 開啟 TaipeiWin.sln，使用「.NET 桌面開發」工作負載和 .NET Framework 4.8 開發人員套件。按 F5 執行。專案已附 OxyPlot 2.1.2 的兩個 DLL 及 MIT 授權，無須另裝 Node.js 或設定 API 金鑰。
 
